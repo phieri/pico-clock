@@ -10,12 +10,7 @@ If configuration fails because the Pico SDK, `lfs.c`, or PicoDVI is absent, prep
 ./scripts/bootstrap-pico.sh
 ```
 
-If the build still complains about missing `lfs.c`, clone the littlefs dependency manually:
-
-```bash
-mkdir -p .deps
-git -C .deps clone --depth 1 https://github.com/littlefs-project/littlefs.git littlefs
-```
+If bootstrapping fails, check the Git error and your network connection, then rerun the script. It checks out the pinned littlefs revision rather than the latest development branch.
 
 ## Device does not connect to Wi‑Fi
 

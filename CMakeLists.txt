@@ -46,6 +46,11 @@ if(PICO_CLOCK_DISPLAY STREQUAL "dvi")
   add_subdirectory(.deps/PicoDVI/software/libdvi)
 endif()
 
+if(NOT EXISTS "${CMAKE_SOURCE_DIR}/.deps/littlefs/lfs.c" OR
+   NOT EXISTS "${CMAKE_SOURCE_DIR}/.deps/littlefs/lfs_util.c")
+  message(FATAL_ERROR "littlefs is missing. Run scripts/bootstrap-pico.sh first.")
+endif()
+
 add_library(littlefs STATIC
   ${CMAKE_SOURCE_DIR}/.deps/littlefs/lfs.c
   ${CMAKE_SOURCE_DIR}/.deps/littlefs/lfs_util.c
