@@ -16,7 +16,7 @@ Then bootstrap the Pico SDK and local dependencies:
 ```
 
 !!! note
-    The project expects the Pico SDK under `.deps/pico-sdk`, littlefs under `.deps/littlefs`, and PicoDVI under `.deps/PicoDVI`.
+    The project expects the Pico SDK under `.deps/pico-sdk`, littlefs under `.deps/littlefs`, and PicoDVI under `.deps/PicoDVI`. The bootstrap script defaults to Pico SDK 2.3.1 and pins littlefs 2.11.3 and PicoDVI to specific revisions. Set `PICO_SDK_VERSION` or `PICO_SDK_PATH` before running it to select a different SDK version or location.
 
 ## 2. Configure the firmware build
 

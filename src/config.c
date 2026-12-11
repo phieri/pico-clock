@@ -13,10 +13,14 @@
 #define CONFIG_LFS_BLOCK_COUNT 16u
 #define CONFIG_LFS_READ_SIZE 16u
 #define CONFIG_LFS_PROG_SIZE 256u
-#define CONFIG_LFS_CACHE_SIZE 64u
+#define CONFIG_LFS_CACHE_SIZE 256u
 #define CONFIG_LFS_LOOKAHEAD 32u
 #define CONFIG_LFS_FLASH_OFFSET (PICO_FLASH_SIZE_BYTES - (CONFIG_LFS_BLOCK_SIZE * CONFIG_LFS_BLOCK_COUNT))
 #define CONFIG_FILE_NAME "/config.bin"
+
+_Static_assert(CONFIG_LFS_CACHE_SIZE % CONFIG_LFS_READ_SIZE == 0, "littlefs cache must be a multiple of read size");
+_Static_assert(CONFIG_LFS_CACHE_SIZE % CONFIG_LFS_PROG_SIZE == 0, "littlefs cache must be a multiple of program size");
+_Static_assert(CONFIG_LFS_BLOCK_SIZE % CONFIG_LFS_CACHE_SIZE == 0, "littlefs cache must divide block size");
 
 #define CONFIG_MAGIC 0x50434f4eUL
 #define CONFIG_VERSION 3u
