@@ -20,6 +20,16 @@ hostname <name>
 
 Set the device hostname. If no name is provided, the firmware resets the value to the default `pico-clock` hostname.
 
+## MAC randomization
+
+```text
+macrandom on|off
+```
+
+When `on`, the firmware replaces the Wi-Fi MAC with a random address before connecting. The address has the locally administered bit set and the multicast bit clear, so it cannot collide with factory-assigned MACs of other devices. It is generated once per boot. The default is `on`; `macrandom` with no argument restores the default. Changes apply on the next boot.
+
+Older configuration formats are not loaded. After upgrading from an older format, re-enter Wi-Fi credentials and other settings.
+
 ## Date display mode
 
 ```text

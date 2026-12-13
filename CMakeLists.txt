@@ -93,6 +93,7 @@ target_link_libraries(pico_clock
   pico_stdlib
   pico_time
   pico_multicore
+  pico_rand
   pico_cyw43_arch_lwip_threadsafe_background
   pico_lwip_nosys
   hardware_flash

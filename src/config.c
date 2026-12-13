@@ -23,21 +23,7 @@ _Static_assert(CONFIG_LFS_CACHE_SIZE % CONFIG_LFS_PROG_SIZE == 0, "littlefs cach
 _Static_assert(CONFIG_LFS_BLOCK_SIZE % CONFIG_LFS_CACHE_SIZE == 0, "littlefs cache must divide block size");
 
 #define CONFIG_MAGIC 0x50434f4eUL
-#define CONFIG_VERSION 3u
-
-typedef struct {
-    uint32_t magic;
-    uint32_t version;
-    int32_t timezone_offset_seconds;
-    uint8_t timezone_set;
-    uint8_t clock_colour;
-    uint8_t clock_colour_set;
-    uint8_t wifi_configured;
-    char wifi_ssid[32];
-    char wifi_password[64];
-    uint8_t ntp_server_set;
-    char ntp_server[64];
-} persisted_config_v1_t;
+#define CONFIG_VERSION 4u
 
 typedef struct {
     uint32_t magic;
@@ -53,6 +39,7 @@ typedef struct {
     char ntp_server[64];
     uint8_t date_display_mode;
     char hostname[33];
+    uint8_t mac_randomize;
 } persisted_config_t;
 
 typedef struct {
@@ -152,26 +139,9 @@ static void config_apply_defaults(pico_config_t *config) {
     config->wifi_password[0] = '\0';
     config->ntp_server[0] = '\0';
     config->date_display_mode = PICO_DATE_DISPLAY_OFF;
+    config->mac_randomize = true;
     config->hostname[0] = '\0';
     copy_string(config->ntp_server, sizeof(config->ntp_server), "2001:4860:4860::8888,216.239.35.0");
-    config_apply_default_hostname(config);
-}
-
-static void config_load_legacy_persisted(const persisted_config_v1_t *persisted, pico_config_t *config) {
-    if (persisted == NULL || config == NULL) {
-        return;
-    }
-
-    config->timezone_set = persisted->timezone_set != 0;
-    config->timezone_offset_seconds = persisted->timezone_offset_seconds;
-    config->clock_colour_set = persisted->clock_colour_set != 0;
-    config->clock_colour = persisted->clock_colour;
-    config->wifi_configured = persisted->wifi_configured != 0;
-    copy_string(config->wifi_ssid, sizeof(config->wifi_ssid), persisted->wifi_ssid);
-    copy_string(config->wifi_password, sizeof(config->wifi_password), persisted->wifi_password);
-    config->ntp_server_set = persisted->ntp_server_set != 0;
-    copy_string(config->ntp_server, sizeof(config->ntp_server), persisted->ntp_server);
-    config->date_display_mode = PICO_DATE_DISPLAY_OFF;
     config_apply_default_hostname(config);
 }
 
@@ -191,6 +161,7 @@ static void config_load_persisted(const persisted_config_t *persisted, pico_conf
     copy_string(config->ntp_server, sizeof(config->ntp_server), persisted->ntp_server);
     config->date_display_mode = (pico_date_display_mode_t)persisted->date_display_mode;
     copy_string(config->hostname, sizeof(config->hostname), config_hostname_or_default(persisted->hostname));
+    config->mac_randomize = persisted->mac_randomize != 0;
 }
 
 static void config_store_persisted(const pico_config_t *config, persisted_config_t *persisted) {
@@ -211,6 +182,7 @@ static void config_store_persisted(const pico_config_t *config, persisted_config
     persisted->ntp_server_set = config->ntp_server_set ? 1u : 0u;
     copy_string(persisted->ntp_server, sizeof(persisted->ntp_server), config->ntp_server);
     persisted->date_display_mode = (uint8_t)config->date_display_mode;
+    persisted->mac_randomize = config->mac_randomize ? 1u : 0u;
     copy_string(persisted->hostname, sizeof(persisted->hostname), config_hostname_or_default(config->hostname));
 }
 
@@ -347,30 +319,14 @@ bool config_load(pico_config_t *config) {
         return true;
     }
 
-    union {
-        persisted_config_t current;
-        persisted_config_v1_t legacy;
-    } persisted;
+    persisted_config_t persisted;
     memset(&persisted, 0, sizeof(persisted));
-    lfs_ssize_t size = lfs_file_read(&g_lfs, &file, &persisted, sizeof(persisted.current));
+    lfs_ssize_t size = lfs_file_read(&g_lfs, &file, &persisted, sizeof(persisted));
     lfs_file_close(&g_lfs, &file);
 
-    if (size < (lfs_ssize_t)sizeof(persisted_config_v1_t)) {
-        return true;
-    }
-
-    if (persisted.current.magic != CONFIG_MAGIC) {
-        return true;
-    }
-
-    if (persisted.current.version == CONFIG_VERSION && size == (lfs_ssize_t)sizeof(persisted.current)) {
-        config_load_persisted(&persisted.current, config);
-        return true;
-    }
-
-    if (persisted.current.version == 1u && size >= (lfs_ssize_t)sizeof(persisted.legacy)) {
-        config_load_legacy_persisted(&persisted.legacy, config);
-        return true;
+    if (size == (lfs_ssize_t)sizeof(persisted) &&
+        persisted.magic == CONFIG_MAGIC && persisted.version == CONFIG_VERSION) {
+        config_load_persisted(&persisted, config);
     }
 
     return true;
@@ -537,6 +493,19 @@ static bool config_apply_date_mode(pico_config_t *config, const char *value, cha
     return true;
 }
 
+static bool config_apply_mac_randomize(pico_config_t *config, const char *value, char *response, size_t response_size) {
+    if (value != NULL && strcmp(value, "off") == 0) {
+        config->mac_randomize = false;
+    } else if (value == NULL || value[0] == '\0' || strcmp(value, "on") == 0) {
+        config->mac_randomize = true;
+    } else {
+        snprintf(response, response_size, "invalid mac randomization mode");
+        return false;
+    }
+    snprintf(response, response_size, "mac randomization set to %s", config->mac_randomize ? "on" : "off");
+    return true;
+}
+
 static bool config_apply_ntp_server(pico_config_t *config, const char *value, char *response, size_t response_size) {
     if (value == NULL || value[0] == '\0') {
         snprintf(response, response_size, "ntp unset");
@@ -612,6 +581,10 @@ bool config_handle_command(pico_config_t *config, const char *line, char *respon
 
     if (strcmp(command_lower, "hostname") == 0) {
         return config_apply_hostname(config, value, response, response_size);
+    }
+
+    if (strcmp(command_lower, "macrandom") == 0) {
+        return config_apply_mac_randomize(config, value, response, response_size);
     }
 
     if (strcmp(command_lower, "reset") == 0) {
