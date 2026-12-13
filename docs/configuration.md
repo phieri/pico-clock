@@ -40,8 +40,6 @@ date on|auto|off
 - `auto`: only show the date around midnight.
 - `off`: keep the traditional time-only display.
 
-`showdate` is accepted as an alias for compatibility.
-
 ## Example session
 
 ```text
