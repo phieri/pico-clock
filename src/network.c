@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "pico/cyw43_arch.h"
+#include "pico/rand.h"
 #include "pico/stdlib.h"
 
 #include "cpr_compat.h"
@@ -493,6 +494,48 @@ static void network_apply_hostname(const pico_config_t *config) {
     cyw43_arch_lwip_end();
 }
 
+// Locally administered, unicast (bit 1 set, bit 0 clear) so the address can never
+// collide with a factory-assigned (universally administered) MAC. Generated once
+// per boot so reconnects keep a stable address and DHCP lease.
+static void network_get_random_mac(uint8_t mac[6]) {
+    static uint8_t cached_mac[6];
+    static bool cached = false;
+    if (!cached) {
+        uint64_t random = get_rand_64();
+        memcpy(cached_mac, &random, sizeof(cached_mac));
+        cached_mac[0] = (uint8_t)((cached_mac[0] | 0x02u) & 0xFEu);
+        cached = true;
+    }
+    memcpy(mac, cached_mac, sizeof(cached_mac));
+}
+
+static void network_apply_random_mac(void) {
+    uint8_t mac[6];
+    network_get_random_mac(mac);
+
+    uint8_t request[14 + sizeof(mac)];
+    memcpy(request, "cur_etheraddr\0", 14);
+    memcpy(request + 14, mac, sizeof(mac));
+
+    cyw43_arch_lwip_begin();
+    int result = cyw43_ioctl(&cyw43_state, CYW43_IOCTL_SET_VAR, sizeof(request), request, CYW43_ITF_STA);
+    if (result == 0) {
+        memcpy(cyw43_state.mac, mac, sizeof(mac));
+        struct netif *netif = &cyw43_state.netif[CYW43_ITF_STA];
+        memcpy(netif->hwaddr, mac, sizeof(mac));
+        #if LWIP_IPV6
+        netif_create_ip6_linklocal_address(netif, 1);
+        #endif
+    }
+    cyw43_arch_lwip_end();
+
+    if (result == 0) {
+        printf("wifi mac randomized: %02x:%02x:%02x:%02x:%02x:%02x\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    } else {
+        printf("wifi mac randomization failed; using factory mac\n");
+    }
+}
+
 static bool wifi_initialise_network_stack(const pico_config_t *config) {
     if (cyw43_arch_init()) {
         printf("cyw43 init failed\n");
@@ -500,6 +543,9 @@ static bool wifi_initialise_network_stack(const pico_config_t *config) {
     }
 
     cyw43_arch_enable_sta_mode();
+    if (config != NULL && config->mac_randomize) {
+        network_apply_random_mac();
+    }
     network_apply_hostname(config);
     return true;
 }

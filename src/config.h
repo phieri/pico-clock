@@ -25,6 +25,7 @@ typedef struct {
     char ntp_server[64];
     pico_date_display_mode_t date_display_mode;
     char hostname[33];
+    bool mac_randomize;
 } pico_config_t;
 
 void config_init(pico_config_t *config);
