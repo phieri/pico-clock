@@ -196,6 +196,14 @@ static bool parse_timezone_offset(const char *text, int32_t *offset_seconds) {
         return true;
     }
 
+    const char *hours_start = text;
+    if (*hours_start == '+' || *hours_start == '-') {
+        ++hours_start;
+    }
+    if (*hours_start < '0' || *hours_start > '9') {
+        return false;
+    }
+
     char *end = NULL;
     long hours = strtol(text, &end, 10);
     if (end == text) {
@@ -203,20 +211,21 @@ static bool parse_timezone_offset(const char *text, int32_t *offset_seconds) {
     }
 
     if (*end == '\0') {
+        if (hours < -23 || hours > 23) {
+            return false;
+        }
         *offset_seconds = (int32_t)(hours * 3600L);
         return true;
     }
 
-    if (*end == ':' && end[1] != '\0') {
+    if (*end == ':' && end[1] >= '0' && end[1] <= '9' && hours >= -23 && hours <= 23) {
         char *minute_end = NULL;
         long minutes = strtol(end + 1, &minute_end, 10);
-        if (minute_end == (end + 1) || *minute_end != '\0') {
+        if (minute_end == (end + 1) || *minute_end != '\0' || minutes < 0 || minutes > 59) {
             return false;
         }
-        if (hours < 0) {
-            minutes = -minutes;
-        }
-        *offset_seconds = (int32_t)((hours * 3600L) + (minutes * 60L));
+        long offset = (labs(hours) * 60L + minutes) * 60L;
+        *offset_seconds = (int32_t)((text[0] == '-' ? -1L : 1L) * offset);
         return true;
     }
 
@@ -412,6 +421,8 @@ static bool config_handle_wifi_command(pico_config_t *config, const char *value,
     if (value == NULL) {
         snprintf(response, response_size, "wifi unset");
         config->wifi_configured = false;
+        memset(config->wifi_ssid, 0, sizeof(config->wifi_ssid));
+        memset(config->wifi_password, 0, sizeof(config->wifi_password));
         return true;
     }
     strlcpy(work, value, sizeof(work));
@@ -419,6 +430,8 @@ static bool config_handle_wifi_command(pico_config_t *config, const char *value,
     if (ssid_ptr == NULL || *ssid_ptr == '\0') {
         snprintf(response, response_size, "wifi unset");
         config->wifi_configured = false;
+        memset(config->wifi_ssid, 0, sizeof(config->wifi_ssid));
+        memset(config->wifi_password, 0, sizeof(config->wifi_password));
         return true;
     }
 
@@ -571,7 +584,7 @@ bool config_handle_command(pico_config_t *config, const char *line, char *respon
         return config_handle_wifi_command(config, value, response, response_size);
     }
 
-    if (strcmp(command_lower, "date") == 0 || strcmp(command_lower, "showdate") == 0) {
+    if (strcmp(command_lower, "date") == 0) {
         return config_apply_date_mode(config, value, response, response_size);
     }
 
