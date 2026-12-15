@@ -36,14 +36,16 @@ uint32_t clock_next_sync_interval_ms(uint32_t current_interval_ms) {
 }
 
 uint64_t clock_current_epoch_seconds(const clock_state_t *state, uint32_t now) {
+    return clock_current_epoch_ms(state, now) / 1000ULL;
+}
+
+uint64_t clock_current_epoch_ms(const clock_state_t *state, uint32_t now) {
     if (!state->has_time) {
         return 0;
     }
 
     uint32_t elapsed_ms = now - state->boot_ms;
-    int64_t elapsed_seconds = (int64_t)(elapsed_ms / 1000u);
-    int64_t adjusted_seconds = (int64_t)state->boot_epoch_seconds + elapsed_seconds;
-    return (uint64_t)adjusted_seconds;
+    return state->boot_epoch_seconds * 1000ULL + (uint64_t)elapsed_ms;
 }
 
 static bool is_leap_year(unsigned year) {

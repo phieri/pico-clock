@@ -81,6 +81,9 @@ static bool runtime_should_sync_time(const runtime_state_t *state, uint32_t now)
     }
 
     clock_state_t clock_copy = runtime_read_clock(state);
+    if (clock_copy.next_sync_ms != 0u && !clock_deadline_reached(now, clock_copy.next_sync_ms)) {
+        return false;
+    }
     return !clock_copy.has_time || (now - clock_copy.last_sync_ms) >= clock_copy.sync_interval_ms;
 }
 
@@ -240,11 +243,13 @@ static bool runtime_sync_time_if_due(runtime_state_t *state) {
     pico_config_t config_copy = runtime_read_config(state);
     clock_state_t clock_copy = runtime_read_clock(state);
     clock_state_t synced_clock = clock_copy;
+    synced_clock.next_sync_ms = now + NTP_RETRY_INTERVAL_MS;
     if (ntp_sync(&synced_clock, &config_copy)) {
         runtime_write_clock(state, &synced_clock);
         return true;
     }
 
+    runtime_write_clock(state, &synced_clock);
     return false;
 }
 

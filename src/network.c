@@ -49,6 +49,8 @@ typedef struct __attribute__((packed)) {
 
 typedef struct {
     volatile bool received;
+    ip_addr_t expected_addr;
+    u16_t expected_port;
     uint8_t payload[48];
     uint16_t length;
 } ntp_receive_state_t;
@@ -68,8 +70,16 @@ typedef struct {
 } wifi_scan_state_t;
 
 static void ntp_udp_recv(void *arg, struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *addr, u16_t port) {
+    (void)pcb;
     ntp_receive_state_t *state = (ntp_receive_state_t *)arg;
-    if (!state || !p) {
+    if (state == NULL || p == NULL) {
+        if (p != NULL) {
+            pbuf_free(p);
+        }
+        return;
+    }
+    if (port != state->expected_port || addr == NULL || !ip_addr_cmp(addr, &state->expected_addr)) {
+        pbuf_free(p);
         return;
     }
 
@@ -251,7 +261,7 @@ static uint64_t ntp_timestamp_to_epoch_ms(uint32_t seconds, uint32_t fraction) {
 
 static uint64_t ntp_client_epoch_ms(const clock_state_t *state, uint32_t now_ms) {
     if (state != NULL && state->has_time) {
-        return (uint64_t)clock_current_epoch_seconds(state, now_ms) * 1000ULL;
+        return clock_current_epoch_ms(state, now_ms);
     }
     return (uint64_t)now_ms;
 }
@@ -291,7 +301,7 @@ static bool ntp_packet_is_valid_response(const ntp_packet_t *packet) {
     if (ntp_packet_leap_indicator(packet) == 3u) {
         return false;
     }
-    return packet->stratum != 0u;
+    return packet->stratum != 0u && packet->stratum <= 15u;
 }
 
 static void ntp_format_reference_id(const ntp_packet_t *packet, char *buffer, size_t size) {
@@ -342,6 +352,8 @@ static bool ntp_query_server(clock_state_t *state, const char *server, ntp_sampl
     }
 
     ntp_receive_state_t receive_state = {0};
+    ip_addr_copy(receive_state.expected_addr, server_addr);
+    receive_state.expected_port = NTP_SERVER_PORT;
     cyw43_arch_lwip_begin();
     struct udp_pcb *pcb = udp_new_ip_type(IP_IS_V6(&server_addr) ? IPADDR_TYPE_V6 : IPADDR_TYPE_V4);
     cyw43_arch_lwip_end();
@@ -373,9 +385,9 @@ static bool ntp_query_server(clock_state_t *state, const char *server, ntp_sampl
     uint32_t client_tx_seconds = 0;
     uint32_t client_tx_fraction = 0;
     if (state != NULL && state->has_time) {
-        local_tx_epoch_ms = (uint64_t)clock_current_epoch_seconds(state, send_ms) * 1000ULL;
+        local_tx_epoch_ms = clock_current_epoch_ms(state, send_ms);
+        ntp_epoch_ms_to_timestamp(local_tx_epoch_ms, &client_tx_seconds, &client_tx_fraction);
     }
-    ntp_epoch_ms_to_timestamp(local_tx_epoch_ms, &client_tx_seconds, &client_tx_fraction);
     uint32_t tx_seconds_network = htonl(client_tx_seconds);
     uint32_t tx_fraction_network = htonl(client_tx_fraction);
     memcpy(packet + 40u, &tx_seconds_network, sizeof(tx_seconds_network));
@@ -464,13 +476,19 @@ static bool ntp_query_server(clock_state_t *state, const char *server, ntp_sampl
     uint64_t server_rx_epoch_ms = ntp_timestamp_to_epoch_ms(ntohl(ntp->rx_tm_s), ntohl(ntp->rx_tm_f));
     uint64_t response_orig_epoch_ms = ntp_timestamp_to_epoch_ms(response_orig_seconds, response_orig_fraction);
 
-    uint64_t client_tx_epoch_ms = ntp_client_epoch_ms(state, send_ms);
-    uint64_t client_rx_epoch_ms = ntp_client_epoch_ms(state, receive_ms);
-    int64_t round_trip_ms = (int64_t)(client_rx_epoch_ms - client_tx_epoch_ms);
+    int64_t round_trip_ms = (int64_t)(uint32_t)(receive_ms - send_ms);
     int64_t server_processing_ms = (int64_t)server_tx_epoch_ms - (int64_t)server_rx_epoch_ms;
+    if (round_trip_ms <= 0LL || round_trip_ms > NTP_TIMEOUT_MS ||
+        server_processing_ms < 0LL || server_processing_ms > round_trip_ms) {
+        printf("ntp server %s returned invalid timestamps (round_trip=%lldms server_processing=%lldms)\n",
+               server, (long long)round_trip_ms, (long long)server_processing_ms);
+        return false;
+    }
     sample->latency_ms = (round_trip_ms - server_processing_ms) / 2LL;
 
     if (state != NULL && state->has_time) {
+        uint64_t client_tx_epoch_ms = ntp_client_epoch_ms(state, send_ms);
+        uint64_t client_rx_epoch_ms = ntp_client_epoch_ms(state, receive_ms);
         sample->offset_ms = ((int64_t)server_rx_epoch_ms - (int64_t)response_orig_epoch_ms + (int64_t)server_tx_epoch_ms - (int64_t)client_rx_epoch_ms) / 2LL;
     } else {
         sample->offset_ms = 0;
@@ -672,6 +690,7 @@ bool ntp_sync(clock_state_t *state, const pico_config_t *config) {
     const bool previously_had_time = state->has_time;
     state->has_time = true;
     state->sync_interval_ms = previously_had_time ? clock_next_sync_interval_ms(state->sync_interval_ms) : NTP_SYNC_INTERVAL_INITIAL_MS;
+    state->next_sync_ms = now + state->sync_interval_ms;
 
     printf("ntp synced from %s: %lu (offset=%lldms latency=%lldms)\n",
            best_server,
