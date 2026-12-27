@@ -133,16 +133,25 @@ static void display_prepare_layout(const char *time_buffer, const char *date_buf
 }
 
 void display_init(display_framebuffer_t *framebuffer) {
+    if (framebuffer == NULL) {
+        return;
+    }
     memset(framebuffer, 0, sizeof(*framebuffer));
     framebuffer->width = DISPLAY_WIDTH;
     framebuffer->height = DISPLAY_HEIGHT;
 }
 
 void display_clear(display_framebuffer_t *framebuffer, uint8_t value) {
+    if (framebuffer == NULL) {
+        return;
+    }
     memset(framebuffer->pixels, value == 0u ? 0x00u : 0xffu, sizeof(framebuffer->pixels));
 }
 
 void display_draw_pixel(display_framebuffer_t *framebuffer, int x, int y, uint8_t value) {
+    if (framebuffer == NULL) {
+        return;
+    }
     if (x < 0 || y < 0 || x >= (int)framebuffer->width || y >= (int)framebuffer->height) {
         return;
     }
@@ -157,6 +166,9 @@ void display_draw_pixel(display_framebuffer_t *framebuffer, int x, int y, uint8_
 }
 
 void display_draw_rect(display_framebuffer_t *framebuffer, int x, int y, int width, int height, uint8_t value) {
+    if (framebuffer == NULL) {
+        return;
+    }
     for (int row = 0; row < height; ++row) {
         for (int col = 0; col < width; ++col) {
             display_draw_pixel(framebuffer, x + col, y + row, value);
@@ -165,7 +177,7 @@ void display_draw_rect(display_framebuffer_t *framebuffer, int x, int y, int wid
 }
 
 void display_draw_text(display_framebuffer_t *framebuffer, int x, int y, const char *text, int scale, uint8_t value) {
-    if (scale <= 0) {
+    if (framebuffer == NULL || text == NULL || scale <= 0) {
         return;
     }
 
@@ -186,6 +198,9 @@ static void display_draw_background(display_framebuffer_t *framebuffer) {
 }
 
 void display_draw_startup(display_framebuffer_t *framebuffer, uint8_t colour) {
+    if (framebuffer == NULL) {
+        return;
+    }
     display_draw_background(framebuffer);
     const int margin_x = DISPLAY_WIDTH / 20u;
     const int margin_y = DISPLAY_HEIGHT / 12u;
@@ -206,6 +221,9 @@ void display_draw_startup(display_framebuffer_t *framebuffer, uint8_t colour) {
 }
 
 void display_draw_time(display_framebuffer_t *framebuffer, const char *time_buffer, const char *date_buffer, bool show_date, uint8_t colour) {
+    if (framebuffer == NULL || time_buffer == NULL) {
+        return;
+    }
     const size_t time_length = strlen(time_buffer);
     if (time_length == 0u) {
         return;

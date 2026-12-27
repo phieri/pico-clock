@@ -8,6 +8,7 @@
 #include "pico/stdlib.h"
 
 #include "lfs.h"
+#include "display_output.h"
 
 #define CONFIG_LFS_BLOCK_SIZE FLASH_SECTOR_SIZE
 #define CONFIG_LFS_BLOCK_COUNT 16u
@@ -121,8 +122,31 @@ static void config_apply_default_hostname(pico_config_t *config) {
     copy_string(config->hostname, sizeof(config->hostname), PICO_DEFAULT_HOSTNAME);
 }
 
+static bool config_hostname_is_valid(const char *hostname) {
+    if (hostname == NULL) {
+        return false;
+    }
+    size_t length = strlen(hostname);
+    if (length == 0u || length > 32u) {
+        return false;
+    }
+    if (hostname[0] == '-' || hostname[length - 1u] == '-') {
+        return false;
+    }
+    for (size_t index = 0; index < length; ++index) {
+        unsigned char ch = (unsigned char)hostname[index];
+        if (!((ch >= 'a' && ch <= 'z') ||
+              (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') ||
+              ch == '-')) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static const char *config_hostname_or_default(const char *hostname) {
-    if (hostname == NULL || hostname[0] == '\0') {
+    if (!config_hostname_is_valid(hostname)) {
         return PICO_DEFAULT_HOSTNAME;
     }
     return hostname;
@@ -151,15 +175,28 @@ static void config_load_persisted(const persisted_config_t *persisted, pico_conf
     }
 
     config->timezone_set = persisted->timezone_set != 0;
-    config->timezone_offset_seconds = persisted->timezone_offset_seconds;
+    config->timezone_offset_seconds =
+        persisted->timezone_offset_seconds >= -(23L * 3600L + 59L * 60L) &&
+        persisted->timezone_offset_seconds <= (23L * 3600L + 59L * 60L)
+            ? persisted->timezone_offset_seconds : 0;
+    if (config->timezone_offset_seconds == 0) {
+        config->timezone_set = persisted->timezone_set != 0 && persisted->timezone_offset_seconds == 0;
+    }
     config->clock_colour_set = persisted->clock_colour_set != 0;
     config->clock_colour = persisted->clock_colour;
     config->wifi_configured = persisted->wifi_configured != 0;
     copy_string(config->wifi_ssid, sizeof(config->wifi_ssid), persisted->wifi_ssid);
     copy_string(config->wifi_password, sizeof(config->wifi_password), persisted->wifi_password);
-    config->ntp_server_set = persisted->ntp_server_set != 0;
+    if (config->wifi_configured && config->wifi_ssid[0] == '\0') {
+        config->wifi_configured = false;
+    }
+    config->ntp_server_set = persisted->ntp_server_set != 0 && persisted->ntp_server[0] != '\0';
     copy_string(config->ntp_server, sizeof(config->ntp_server), persisted->ntp_server);
-    config->date_display_mode = (pico_date_display_mode_t)persisted->date_display_mode;
+    if (persisted->date_display_mode <= PICO_DATE_DISPLAY_AUTO) {
+        config->date_display_mode = (pico_date_display_mode_t)persisted->date_display_mode;
+    } else {
+        config->date_display_mode = PICO_DATE_DISPLAY_OFF;
+    }
     copy_string(config->hostname, sizeof(config->hostname), config_hostname_or_default(persisted->hostname));
     config->mac_randomize = persisted->mac_randomize != 0;
 }
@@ -346,13 +383,16 @@ bool config_save(const pico_config_t *config) {
         return false;
     }
 
+    display_output_suspend_for_flash();
     if (!config_prepare_filesystem()) {
+        display_output_resume_after_flash();
         return false;
     }
 
     lfs_file_t file;
     int err = lfs_file_open(&g_lfs, &file, CONFIG_FILE_NAME, LFS_O_WRONLY | LFS_O_CREAT | LFS_O_TRUNC);
     if (err != LFS_ERR_OK) {
+        display_output_resume_after_flash();
         return false;
     }
 
@@ -362,11 +402,13 @@ bool config_save(const pico_config_t *config) {
     err = lfs_file_write(&g_lfs, &file, &persisted, sizeof(persisted));
     if (err != (lfs_ssize_t)sizeof(persisted)) {
         lfs_file_close(&g_lfs, &file);
+        display_output_resume_after_flash();
         return false;
     }
 
     bool synced = lfs_file_sync(&g_lfs, &file) == LFS_ERR_OK;
     bool closed = lfs_file_close(&g_lfs, &file) == LFS_ERR_OK;
+    display_output_resume_after_flash();
     return synced && closed;
 }
 
@@ -550,9 +592,44 @@ static bool config_apply_hostname(pico_config_t *config, const char *value, char
         return true;
     }
 
+    size_t hostname_length = strlen(token);
+    if (hostname_length == 0u || hostname_length > 32u) {
+        snprintf(response, response_size, "invalid hostname");
+        return false;
+    }
+    for (size_t index = 0; index < hostname_length; ++index) {
+        unsigned char ch = (unsigned char)token[index];
+        if (!((ch >= 'a' && ch <= 'z') ||
+              (ch >= 'A' && ch <= 'Z') ||
+              (ch >= '0' && ch <= '9') ||
+              ch == '-')) {
+            snprintf(response, response_size, "invalid hostname");
+            return false;
+        }
+    }
+    if (token[0] == '-' || token[hostname_length - 1u] == '-') {
+        snprintf(response, response_size, "invalid hostname");
+        return false;
+    }
+
     copy_string(config->hostname, sizeof(config->hostname), token);
     snprintf(response, response_size, "hostname set to %s", config->hostname);
     return true;
+}
+
+static void config_print_status(const pico_config_t *config, char *response, size_t response_size) {
+    if (config == NULL || response == NULL || response_size == 0u) {
+        return;
+    }
+    snprintf(response, response_size,
+             "wifi=%s hostname=%s timezone=%ld color=%u date=%u ntp=%s macrandom=%s",
+             config->wifi_configured ? "configured" : "scan",
+             config_hostname_or_default(config->hostname),
+             (long)config->timezone_offset_seconds,
+             (unsigned)(config->clock_colour_set ? config->clock_colour : 0xFFu),
+             (unsigned)config->date_display_mode,
+             config->ntp_server_set ? config->ntp_server : "default",
+             config->mac_randomize ? "on" : "off");
 }
 
 bool config_handle_command(pico_config_t *config, const char *line, char *response, size_t response_size) {
@@ -598,6 +675,17 @@ bool config_handle_command(pico_config_t *config, const char *line, char *respon
 
     if (strcmp(command_lower, "macrandom") == 0) {
         return config_apply_mac_randomize(config, value, response, response_size);
+    }
+
+    if (strcmp(command_lower, "status") == 0) {
+        config_print_status(config, response, response_size);
+        return true;
+    }
+
+    if (strcmp(command_lower, "help") == 0) {
+        snprintf(response, response_size,
+                 "commands: wifi, timezone, color, date, ntp, hostname, macrandom, status, reset");
+        return true;
     }
 
     if (strcmp(command_lower, "reset") == 0) {

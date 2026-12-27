@@ -49,3 +49,5 @@ date auto
 ```
 
 After saving these settings, reboot the device or restart the networking flow to apply them.
+
+Use `status` to inspect the saved configuration and `help` to list the available serial commands.

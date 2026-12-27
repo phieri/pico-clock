@@ -17,6 +17,7 @@
 #include "lwip/netif.h"
 #include "lwip/pbuf.h"
 #include "lwip/udp.h"
+#include "lwip/dns.h"
 
 #define NTP_SERVER_PORT 123u
 #define NTP_SERVER_FALLBACK_IPV6 "2001:4860:4860::8888"
@@ -27,6 +28,7 @@
 #define CAPTIVE_PORTAL_FALLBACK_URL_2 "http://captive.apple.com/hotspot-detect.html"
 #define CAPTIVE_PORTAL_FALLBACK_URL_3 "http://clients3.google.com/generate_204"
 #define NTP_TIMEOUT_MS 5000u
+#define NTP_DNS_TIMEOUT_MS 5000u
 #define NTP_MAX_SERVERS 4u
 
 typedef struct __attribute__((packed)) {
@@ -62,6 +64,14 @@ typedef struct {
     uint64_t server_epoch_ms;
     uint32_t receive_ms;
 } ntp_sample_t;
+
+typedef struct {
+    volatile bool done;
+    volatile bool resolved;
+    ip_addr_t address;
+} ntp_dns_resolution_t;
+
+static ntp_dns_resolution_t ntp_dns_resolution;
 
 typedef struct {
     bool scan_complete;
@@ -240,6 +250,19 @@ static size_t collect_server_names(const pico_config_t *config, char servers[NTP
     return count;
 }
 
+static void ntp_dns_result(const char *name, const ip_addr_t *address, void *arg) {
+    (void)name;
+    ntp_dns_resolution_t *resolution = (ntp_dns_resolution_t *)arg;
+    if (resolution == NULL) {
+        return;
+    }
+    resolution->resolved = address != NULL;
+    if (address != NULL) {
+        resolution->address = *address;
+    }
+    resolution->done = true;
+}
+
 static bool resolve_server_address(const char *host, ip_addr_t *server_addr) {
     if (host == NULL || server_addr == NULL) {
         return false;
@@ -250,7 +273,29 @@ static bool resolve_server_address(const char *host, ip_addr_t *server_addr) {
         return true;
     }
 
-    return false;
+    memset(&ntp_dns_resolution, 0, sizeof(ntp_dns_resolution));
+    cyw43_arch_lwip_begin();
+    err_t error = dns_gethostbyname(host, &ntp_dns_resolution.address, ntp_dns_result, &ntp_dns_resolution);
+    cyw43_arch_lwip_end();
+
+    if (error == ERR_OK) {
+        ip_addr_copy(*server_addr, ntp_dns_resolution.address);
+        return !ip_addr_isany(server_addr);
+    }
+    if (error != ERR_INPROGRESS) {
+        return false;
+    }
+
+    uint32_t deadline = clock_now_ms() + NTP_DNS_TIMEOUT_MS;
+    while (!ntp_dns_resolution.done && !clock_deadline_reached(clock_now_ms(), deadline)) {
+        sleep_ms(10);
+    }
+    if (!ntp_dns_resolution.resolved) {
+        return false;
+    }
+
+    ip_addr_copy(*server_addr, ntp_dns_resolution.address);
+    return !ip_addr_isany(server_addr);
 }
 
 static uint64_t ntp_timestamp_to_epoch_ms(uint32_t seconds, uint32_t fraction) {

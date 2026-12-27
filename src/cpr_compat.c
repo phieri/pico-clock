@@ -147,6 +147,9 @@ cpr_response_t cpr_get(const char *url) {
            (uint32_t)(to_ms_since_boot(get_absolute_time()) - start) < PROBE_TIMEOUT_MS) {
         sleep_ms(10);
     }
+    if (error == ERR_INPROGRESS && !dns->done) {
+        dns->pending = false;
+    }
     if (error != ERR_OK && (error != ERR_INPROGRESS || !dns->done || !dns->resolved)) {
         return response;
     }
