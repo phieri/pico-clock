@@ -40,6 +40,7 @@ Build outputs are written under the selected build directory as `.uf2`, `.elf`, 
 
 ## Notes
 - Wi-Fi credentials are configured over the serial console after flashing. Use the `wifi <ssid> [<password>]` command to store credentials persistently; no compile-time Wi-Fi defaults are supported.
+- Use `status` to inspect the active configuration and `help` to list serial commands.
 - The device hostname is also configured over the serial console with the `hostname <name>` command. If no value is provided, it resets to the default `pico-clock` name.
 - Wi-Fi MAC randomization is configured with `macrandom on|off` (default `on`). When on, a random locally administered unicast MAC (never a factory-assigned range) is generated once per boot and applied before connecting; it takes effect on next boot.
 - Date display behaviour is configured over the serial console with the `date on|auto|off` command. `on` shows the date below the time at all times, `auto` only shows it around midnight, and `off` keeps the existing time-only display.

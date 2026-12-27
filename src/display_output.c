@@ -22,8 +22,13 @@ static const struct dvi_serialiser_cfg waveshare_dvi_cfg = {
 static struct dvi_inst dvi;
 static const display_framebuffer_t *volatile active_frame;
 static const display_framebuffer_t *volatile pending_frame;
+static volatile bool dvi_started;
+static volatile bool dvi_lockout_ready;
+static volatile bool dvi_flash_locked;
 
 static void display_video_worker(void) {
+    multicore_lockout_victim_init();
+    dvi_lockout_ready = true;
     dvi_register_irqs_this_core(&dvi, DMA_IRQ_0);
     dvi_start(&dvi);
 
@@ -58,6 +63,21 @@ void display_output_start(const display_framebuffer_t *initial_frame) {
     dvi.ser_cfg = waveshare_dvi_cfg;
     dvi_init(&dvi, next_striped_spin_lock_num(), next_striped_spin_lock_num());
     multicore_launch_core1(display_video_worker);
+    dvi_started = true;
+}
+
+void display_output_suspend_for_flash(void) {
+    if (dvi_started && dvi_lockout_ready) {
+        multicore_lockout_start_blocking();
+        dvi_flash_locked = true;
+    }
+}
+
+void display_output_resume_after_flash(void) {
+    if (dvi_flash_locked) {
+        multicore_lockout_end_blocking();
+        dvi_flash_locked = false;
+    }
 }
 
 void display_output_present(const display_framebuffer_t *frame) {

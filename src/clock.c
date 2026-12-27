@@ -113,6 +113,9 @@ static int64_t clock_weekday_index(int64_t day_count) {
 }
 
 void clock_format_hms(uint64_t epoch_seconds, int32_t timezone_offset_seconds, char *buffer, size_t size) {
+    if (buffer == NULL || size == 0u) {
+        return;
+    }
     int64_t adjusted_seconds = clock_adjusted_epoch_seconds(epoch_seconds, timezone_offset_seconds);
     int64_t day_count = 0LL;
     int64_t day_seconds = 0LL;
@@ -127,6 +130,9 @@ void clock_format_hms(uint64_t epoch_seconds, int32_t timezone_offset_seconds, c
 }
 
 void clock_format_date(uint64_t epoch_seconds, int32_t timezone_offset_seconds, char *buffer, size_t size) {
+    if (buffer == NULL || size == 0u) {
+        return;
+    }
     int64_t adjusted_seconds = clock_adjusted_epoch_seconds(epoch_seconds, timezone_offset_seconds);
     int64_t day_count = 0LL;
     int64_t day_seconds = 0LL;
@@ -148,8 +154,11 @@ bool clock_should_show_date(uint64_t epoch_seconds, int32_t timezone_offset_seco
     if (date_display_mode == 0u) {
         return false;
     }
-    if (date_display_mode != 2u) {
+    if (date_display_mode == 1u) {
         return true;
+    }
+    if (date_display_mode != 2u) {
+        return false;
     }
 
     int64_t adjusted_seconds = clock_adjusted_epoch_seconds(epoch_seconds, timezone_offset_seconds);
